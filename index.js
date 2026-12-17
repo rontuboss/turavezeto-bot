@@ -84,7 +84,7 @@ const client = new Client({
 const activeRps = new Map();
 const activeRoulette = new Map();
 const activeWordChains = new Map(); // channelId -> { lastWord, lastUserId, usedWords: Set, count }
-const activeBombs = new Map();      // channelId -> { holderId, timeout, msgId, passes }
+const activeBombs = new Map();      // channelId -> { holderId, timeout, msgId, passes, startBombTimer }
 const pendingMarriages = new Map();
 const commandCooldowns = new Map();
 
@@ -513,41 +513,51 @@ client.on('interactionCreate', async (i) => {
                     return i.reply({ content: '❌ Már ketyeg egy bomba ebben a csatornában!', ephemeral: true });
                 }
 
-                const fuseMs = (Math.floor(Math.random() * 21) + 30) * 1000; // 30-50 mp
+                const startBombTimer = (channel, guild, msg, channelId) => {
+                    return setTimeout(async () => {
+                        const b = activeBombs.get(channelId);
+                        if (!b) return;
+                        activeBombs.delete(channelId);
+
+                        const loserMember = await guild.members.fetch(b.holderId).catch(() => null);
+                        let note = '';
+                        if (loserMember) {
+                            try {
+                                await loserMember.timeout(60 * 1000, 'Felrobbant a kezében a bomba');
+                                note = ' (1 perc timeout kiosztva! 💥)';
+                            } catch {
+                                note = ' (⚠️ Nem tudtam timeoutolni – a rangja a bot fölött van vagy hiányzik a jog!)';
+                            }
+                        }
+
+                        const boomEmbed = new EmbedBuilder()
+                            .setColor('#000000')
+                            .setTitle('💥 BUMM! FELROBBANT A BOMBA!')
+                            .setDescription(`**${b.passes} passz** után a bomba **<@${b.holderId}>** kezében robbant fel!${note}`);
+                        await msg.edit({ content: '', embeds: [boomEmbed], components: [] }).catch(() => {});
+                    }, 60 * 1000); // 1 perc
+                };
+
+                const endTime = Math.floor((Date.now() + 60 * 1000) / 1000);
                 const embed = new EmbedBuilder()
                     .setColor('#e74c3c')
                     .setTitle('💣 KETYEGŐ BOMBA!')
-                    .setDescription(`A bomba jelenleg **<@${i.user.id}>** kezében van!\n*Passzold tovább gyorsan, mert akinél felrobban, az **1 perc timeoutot** kap!*`);
+                    .setDescription(`A bomba jelenleg **<@${i.user.id}>** kezében van!\n⏳ Felrobbanás: <t:${endTime}:R>\n\n*Nyomd meg a gombot, hogy átadd egy random tagnak!*`);
 
                 const row = new ActionRowBuilder().addComponents(
                     new ButtonBuilder().setCustomId(`bomb_pass_${i.channel.id}`).setLabel('💣 Passzold tovább!').setStyle(ButtonStyle.Danger)
                 );
 
-                const msg = await i.reply({ embeds: [embed], components: [row], fetchReply: true });
-                const timeout = setTimeout(async () => {
-                    const b = activeBombs.get(i.channel.id);
-                    if (!b) return;
-                    activeBombs.delete(i.channel.id);
+                const msg = await i.reply({ content: `<@${i.user.id}>`, embeds: [embed], components: [row], fetchReply: true });
+                const timeout = startBombTimer(i.channel, i.guild, msg, i.channel.id);
 
-                    const loserMember = await i.guild.members.fetch(b.holderId).catch(() => null);
-                    let note = '';
-                    if (loserMember) {
-                        try {
-                            await loserMember.timeout(60 * 1000, 'Felrobbant a kezében a bomba');
-                            note = ' (1 perc timeout kiosztva! 💥)';
-                        } catch {
-                            note = ' (⚠️ Nem tudtam timeoutolni – a rangja a bot fölött van vagy hiányzik a jog!)';
-                        }
-                    }
-
-                    const boomEmbed = new EmbedBuilder()
-                        .setColor('#000000')
-                        .setTitle('💥 BUMM! FELROBBANT A BOMBA!')
-                        .setDescription(`**${b.passes} passz** után a bomba **<@${b.holderId}>** kezében robbant fel!${note}`);
-                    await msg.edit({ embeds: [boomEmbed], components: [] }).catch(() => {});
-                }, fuseMs);
-
-                activeBombs.set(i.channel.id, { holderId: i.user.id, timeout, msgId: msg.id, passes: 0 });
+                activeBombs.set(i.channel.id, {
+                    holderId: i.user.id,
+                    timeout,
+                    msgId: msg.id,
+                    passes: 0,
+                    startBombTimer
+                });
                 return;
             }
 
@@ -820,18 +830,32 @@ client.on('interactionCreate', async (i) => {
                 const bomb = activeBombs.get(channelId);
                 if (!bomb) return i.reply({ content: '❌ Ez a bomba már felrobbant!', ephemeral: true });
 
-                if (i.user.id === bomb.holderId) {
-                    return i.reply({ content: '❌ Saját magadnak nem passzolhatod! Valaki másnak kell elkapnia.', ephemeral: true });
+                if (i.user.id !== bomb.holderId) {
+                    return i.reply({ content: `❌ Most nem nálad van a bomba! (<@${bomb.holderId}> kezében ketyeg.)`, ephemeral: true });
                 }
 
-                bomb.holderId = i.user.id;
-                bomb.passes += 1;
+                // Másik random nem-bot tag kiválasztása a szerverről
+                const members = await i.guild.members.fetch().catch(() => i.guild.members.cache);
+                const candidates = [...members.filter(m => !m.user.bot && m.id !== bomb.holderId).values()];
+                if (!candidates.length) {
+                    return i.reply({ content: '❌ Nincs más tag a szerveren, akinek továbbpasszolhatnád!', ephemeral: true });
+                }
 
+                const nextMember = candidates[Math.floor(Math.random() * candidates.length)];
+
+                // Régi 1 perces időzítő törlése, új indítása
+                clearTimeout(bomb.timeout);
+                bomb.holderId = nextMember.id;
+                bomb.passes += 1;
+                bomb.timeout = bomb.startBombTimer(i.channel, i.guild, i.message, channelId);
+
+                const endTime = Math.floor((Date.now() + 60 * 1000) / 1000);
                 const embed = new EmbedBuilder()
                     .setColor('#e74c3c')
                     .setTitle('💣 KETYEGŐ BOMBA!')
-                    .setDescription(`**${bomb.passes}. passz!** A bomba most **<@${i.user.id}>** kezében ketyeg!\n*Gyorsan nyomja meg valaki más, mielőtt felrobban!*`);
-                return i.update({ embeds: [embed] });
+                    .setDescription(`**${bomb.passes}. passz!** <@${i.user.id}> továbbdobta a bombát!\n\nA bomba most **<@${nextMember.id}>** kezében ketyeg!\n⏳ Hátralévő idő: <t:${endTime}:R>\n\n*Nyomd meg a gombot 1 percen belül, hogy továbbadd!*`);
+
+                return i.update({ content: `<@${nextMember.id}>`, embeds: [embed] });
             }
 
             // 💍 Házasság gombok
