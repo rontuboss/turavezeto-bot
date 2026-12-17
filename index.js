@@ -542,7 +542,7 @@ client.on('interactionCreate', async (i) => {
                 const embed = new EmbedBuilder()
                     .setColor('#e74c3c')
                     .setTitle('💣 KETYEGŐ BOMBA!')
-                    .setDescription(`A bomba jelenleg **<@${i.user.id}>** kezében van!\n⏳ Felrobbanás: <t:${endTime}:R>\n\n*Nyomd meg a gombot, hogy átadd egy random tagnak!*`);
+                    .setDescription(`A bomba jelenleg **<@${i.user.id}>** kezében van!\n⏳ Felrobbanás: <t:${endTime}:R>\n\n*Nyomd meg a gombot, hogy átadd egy random tagnak, aki látja ezt a szobát!*`);
 
                 const row = new ActionRowBuilder().addComponents(
                     new ButtonBuilder().setCustomId(`bomb_pass_${i.channel.id}`).setLabel('💣 Passzold tovább!').setStyle(ButtonStyle.Danger)
@@ -824,7 +824,7 @@ client.on('interactionCreate', async (i) => {
         // GOMBOK
         // ==============================
         if (i.isButton()) {
-            // 💣 Bomba továbbpasszolás
+            // 💣 Bomba továbbpasszolás (CSAK azoknak, akik látják a szobát)
             if (i.customId.startsWith('bomb_pass_')) {
                 const channelId = i.customId.replace('bomb_pass_', '');
                 const bomb = activeBombs.get(channelId);
@@ -834,11 +834,16 @@ client.on('interactionCreate', async (i) => {
                     return i.reply({ content: `❌ Most nem nálad van a bomba! (<@${bomb.holderId}> kezében ketyeg.)`, ephemeral: true });
                 }
 
-                // Másik random nem-bot tag kiválasztása a szerverről
+                // Másik random nem-bot tag kiválasztása, aki belát az adott csatornába
                 const members = await i.guild.members.fetch().catch(() => i.guild.members.cache);
-                const candidates = [...members.filter(m => !m.user.bot && m.id !== bomb.holderId).values()];
+                const candidates = [...members.filter(m =>
+                    !m.user.bot &&
+                    m.id !== bomb.holderId &&
+                    i.channel.permissionsFor(m)?.has(PermissionFlagsBits.ViewChannel)
+                ).values()];
+
                 if (!candidates.length) {
-                    return i.reply({ content: '❌ Nincs más tag a szerveren, akinek továbbpasszolhatnád!', ephemeral: true });
+                    return i.reply({ content: '❌ Nincs más tag, aki látja ezt a szobát, így nem tudod továbbpasszolni!', ephemeral: true });
                 }
 
                 const nextMember = candidates[Math.floor(Math.random() * candidates.length)];
