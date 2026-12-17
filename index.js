@@ -49,12 +49,6 @@ const Marriage = mongoose.model('Marriage', new mongoose.Schema({
     marriedAt: { type: Number, default: Date.now }
 }));
 
-const Invite = mongoose.model('Invite', new mongoose.Schema({
-    guildId: String,
-    userId: String,
-    invites: Number
-}));
-
 const Giveaway = mongoose.model('Giveaway', new mongoose.Schema({
     messageId: String,
     channelId: String,
@@ -270,6 +264,7 @@ setInterval(async () => {
 const ADMIN_PERM = PermissionFlagsBits.ManageGuild.toString();
 
 const commands = [
+    // Admin / Staff parancsok
     new SlashCommandBuilder().setName('giveaway').setDescription('Nyereményjáték parancsok').setDefaultMemberPermissions(ADMIN_PERM).setDMPermission(false)
         .addSubcommand(s => s.setName('start').setDescription('Indítás').addStringOption(o => o.setName('duration').setDescription('Időtartam').setRequired(true)).addStringOption(o => o.setName('prize').setDescription('Nyeremény').setRequired(true)).addIntegerOption(o => o.setName('winners').setDescription('Nyertesek').setRequired(true).setMinValue(1)).addIntegerOption(o => o.setName('booster_bonus').setDescription('Booster bónusz %')))
         .addSubcommand(s => s.setName('reroll').setDescription('Újrasorsolás').addStringOption(o => o.setName('message_id').setDescription('Üzenet ID').setRequired(true)).addIntegerOption(o => o.setName('winners').setDescription('Új nyertesek')))
@@ -280,15 +275,12 @@ const commands = [
         .addSubcommand(s => s.setName('partner').setDescription('Partner kategóriába'))
         .addSubcommand(s => s.setName('sima').setDescription('Vissza az alapértelmezett kategóriába')),
 
-    // Admin fun parancsok
-    new SlashCommandBuilder().setName('fakeban').setDescription('Troll kamu kitiltás').setDefaultMemberPermissions(ADMIN_PERM).setDMPermission(false).addUserOption(o => o.setName('user').setDescription('Felhasználó').setRequired(true)).addStringOption(o => o.setName('reason').setDescription('Indok')),
-    new SlashCommandBuilder().setName('nitro').setDescription('Ingyen Discord Nitro ajándék (kamu)').setDefaultMemberPermissions(ADMIN_PERM).setDMPermission(false),
-    new SlashCommandBuilder().setName('mock').setDescription('Spongyabob gúnyolódó szöveg').setDefaultMemberPermissions(ADMIN_PERM).setDMPermission(false).addStringOption(o => o.setName('text').setDescription('A szöveg').setRequired(true)),
-    new SlashCommandBuilder().setName('roast').setDescription('Vicces beszólogatás').setDefaultMemberPermissions(ADMIN_PERM).setDMPermission(false).addUserOption(o => o.setName('user').setDescription('Kinek szóljon?').setRequired(true)),
-    new SlashCommandBuilder().setName('rate').setDescription('Értékelj bármit').setDefaultMemberPermissions(ADMIN_PERM).setDMPermission(false).addStringOption(o => o.setName('thing').setDescription('Mit értékeljen?').setRequired(true)),
-
     // Mindenki számára elérhető közösségi & fun parancsok
-    new SlashCommandBuilder().setName('invites').setDescription('Meghívók').addUserOption(o => o.setName('user').setDescription('Felhasználó')),
+    new SlashCommandBuilder().setName('fakeban').setDescription('Troll kamu kitiltás').addUserOption(o => o.setName('user').setDescription('Felhasználó').setRequired(true)).addStringOption(o => o.setName('reason').setDescription('Indok')),
+    new SlashCommandBuilder().setName('nitro').setDescription('Ingyen Discord Nitro ajándék (kamu)'),
+    new SlashCommandBuilder().setName('mock').setDescription('Spongyabob gúnyolódó szöveg').addStringOption(o => o.setName('text').setDescription('A szöveg').setRequired(true)),
+    new SlashCommandBuilder().setName('roast').setDescription('Vicces beszólogatás').addUserOption(o => o.setName('user').setDescription('Kinek szóljon?').setRequired(true)),
+    new SlashCommandBuilder().setName('rate').setDescription('Értékelj bármit').addStringOption(o => o.setName('thing').setDescription('Mit értékeljen?').setRequired(true)),
     new SlashCommandBuilder().setName('iq').setDescription('IQ teszt').addUserOption(o => o.setName('user').setDescription('Felhasználó')),
     new SlashCommandBuilder().setName('meret').setDescription('Méret teszt').addUserOption(o => o.setName('user').setDescription('Felhasználó')),
     new SlashCommandBuilder().setName('ship').setDescription('Kiszámolja, hány százalékban illik össze két tag!')
@@ -330,18 +322,7 @@ client.once('ready', async () => {
     }
 });
 
-client.on('guildMemberAdd', async (m) => {
-    updateStatus(m.guild);
-    try {
-        const invs = await m.guild.invites.fetch();
-        const inv = invs.find(i => i.uses > 0);
-        if (inv) {
-            let data = await Invite.findOne({ guildId: m.guild.id, userId: inv.inviter.id }) || new Invite({ guildId: m.guild.id, userId: inv.inviter.id, invites: 0 });
-            data.invites += 1;
-            await data.save();
-        }
-    } catch (e) {}
-});
+client.on('guildMemberAdd', (m) => updateStatus(m.guild));
 client.on('guildMemberRemove', (m) => updateStatus(m.guild));
 
 client.on('messageCreate', async (m) => {
@@ -488,7 +469,12 @@ client.on('interactionCreate', async (i) => {
             const isOwner = (i.user.id === CONFIG.FIXED_USER_ID);
             const isStaff = i.member?.roles?.cache?.has(CONFIG.STAFF_ROLE) || isOwner;
             const isMember = i.member?.roles?.cache?.has(CONFIG.MEMBER_ROLE) || isStaff;
-            const allowedForMembers = ['invites', 'iq', 'meret', 'ship', 'simp', 'mostlikely', 'marry', 'divorce', 'marriage', 'rps', 'rulett', 'snitch', 'szolanc', 'bomb'];
+            const allowedForMembers = [
+                'iq', 'meret', 'ship', 'simp', 'mostlikely',
+                'marry', 'divorce', 'marriage', 'rps', 'rulett',
+                'snitch', 'szolanc', 'bomb',
+                'roast', 'mock', 'rate', 'fakeban', 'nitro'
+            ];
 
             if (!isMember) return i.reply({ content: '❌ Nincs meg a szükséges rangod a parancsok használatához!', ephemeral: true });
             if (!allowedForMembers.includes(i.commandName) && !isStaff) return i.reply({ content: '❌ Ez a parancs kizárólag staffoknak érhető el!', ephemeral: true });
@@ -751,7 +737,7 @@ client.on('interactionCreate', async (i) => {
                 return i.reply({ content: `🍆 **<@${target.id}>** mérete: **8${'='.repeat(sizeNum)}D** (${sizeNum} cm)` });
             }
 
-            // Admin troll parancsok
+            // Fun / Troll parancsok (mindenkinek)
             if (i.commandName === 'fakeban') {
                 const user = i.options.getUser('user');
                 const reason = i.options.getString('reason') || 'Nincs megadva';
@@ -771,12 +757,6 @@ client.on('interactionCreate', async (i) => {
             } else if (i.commandName === 'rate') {
                 const rating = Math.floor(Math.random() * 10) + 1;
                 return i.reply({ content: `⭐ Értékelés: **"${i.options.getString('thing')}"**\n📊 Eredmény: **${rating}/10**` });
-            }
-
-            if (i.commandName === 'invites') {
-                const user = i.options.getUser('user') || i.user;
-                const data = await Invite.findOne({ guildId: i.guild.id, userId: user.id });
-                return i.reply({ content: `📩 **${user.username}** eddig **${data ? data.invites : 0}** embert hívott meg!` });
             }
 
             if (i.commandName === 'ticket') {
