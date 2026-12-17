@@ -83,6 +83,8 @@ const client = new Client({
 // MEMÓRIA TÁROLÓK
 const activeRps = new Map();
 const activeRoulette = new Map();
+const activeWordChains = new Map(); // channelId -> { lastWord, lastUserId, usedWords: Set, count }
+const activeBombs = new Map();      // channelId -> { holderId, timeout, msgId, passes }
 const pendingMarriages = new Map();
 const commandCooldowns = new Map();
 
@@ -112,7 +114,7 @@ const updateStatus = (g) => {
     if (isMaintenanceMode) {
         client.user.setPresence({ activities: [{ name: `🛑 BOT LEÁLLÍTVA / KARBANTARTÁS`, type: 0 }], status: 'dnd' });
     } else {
-        client.user.setPresence({ activities: [{ name: `👥 ${g.memberCount} tag | /rulett /rps`, type: 4 }], status: 'online' });
+        client.user.setPresence({ activities: [{ name: `👥 ${g.memberCount} tag | /rulett /bomb /szolanc`, type: 4 }], status: 'online' });
     }
 };
 
@@ -302,7 +304,10 @@ const commands = [
         .addUserOption(o => o.setName('user').setDescription('Felhasználó')),
     new SlashCommandBuilder().setName('rps').setDescription('Gombos Kő-Papír-Olló párbaj egy másik taggal!')
         .addUserOption(o => o.setName('user').setDescription('Kihívott játékos').setRequired(true)),
-    new SlashCommandBuilder().setName('rulett').setDescription('Többjátékos Orosz Rulett (a vesztes 1 perc timeoutot kap!)')
+    new SlashCommandBuilder().setName('rulett').setDescription('Többjátékos Orosz Rulett (a vesztes 1 perc timeoutot kap!)'),
+    new SlashCommandBuilder().setName('snitch').setDescription('Besúg egy véletlenszerű „titkot” valamelyik tagról!'),
+    new SlashCommandBuilder().setName('szolanc').setDescription('Szólánc játék indítása / leállítása a csatornában!'),
+    new SlashCommandBuilder().setName('bomb').setDescription('Ketyegő bomba – passzold tovább, mielőtt felrobban (1 perc timeout)!')
 ].map(c => c.toJSON());
 
 // ==========================================
@@ -341,7 +346,8 @@ client.on('guildMemberRemove', (m) => updateStatus(m.guild));
 
 client.on('messageCreate', async (m) => {
     if (m.author.bot || !m.guild) return;
-    const lowerCmd = m.content.trim().toLowerCase();
+    const raw = m.content.trim();
+    const lowerCmd = raw.toLowerCase();
 
     // 🛑 BOT LEÁLLÍTÁS ÉS INDÍTÁS KEZELÉS (.botstop / .botstart)
     if (lowerCmd === '.botstop' || lowerCmd === '.botstart') {
@@ -356,6 +362,31 @@ client.on('messageCreate', async (m) => {
             isMaintenanceMode = false;
             updateStatus(m.guild);
             return m.reply('🚀 **BOT ELINDÍTVA!** A bot újra használható mindenki számára!').catch(() => {});
+        }
+    }
+
+    // 🔤 SZÓLÁNC FIGYELŐ (Ha fut a /szolanc ebben a csatornában)
+    if (activeWordChains.has(m.channel.id) && !lowerCmd.startsWith('.') && !lowerCmd.startsWith('/')) {
+        const word = lowerCmd.split(/\s+/)[0];
+        if (/^[a-záéíóöőúüű]+$/i.test(word) && word.length >= 2) {
+            const chain = activeWordChains.get(m.channel.id);
+            const expectedChar = chain.lastWord.slice(-1);
+
+            if (m.author.id === chain.lastUserId) {
+                return m.react('⏳').catch(() => {});
+            }
+            if (chain.usedWords.has(word)) {
+                return m.react('🔁').catch(() => {});
+            }
+            if (word[0] !== expectedChar) {
+                return m.react('❌').catch(() => {});
+            }
+
+            chain.lastWord = word;
+            chain.lastUserId = m.author.id;
+            chain.usedWords.add(word);
+            chain.count += 1;
+            return m.react('✅').catch(() => {});
         }
     }
 
@@ -381,18 +412,31 @@ client.on('messageCreate', async (m) => {
 });
 
 // ==========================================
-// 8. INTERACTION HANDLERS
+// 8. ADATOK & INTERACTION HANDLERS
 // ==========================================
 const MOST_LIKELY_QUESTIONS = [
-    'Ki fogja először elaludni voice-ban?',
+    'Ki fog elsőként elaludni voice-ban?',
     'Ki a legvalószínűbb, hogy 10 perc késéssel jön játszani?',
-    'Ki szokott a legtöbbetRage-elni játék közben?',
+    'Ki szokott a legtöbbet rage-elni játék közben?',
     'Ki lesz a szerver legnagyobb bohóca ezen a héten?',
     'Ki felejt el válaszolni az üzenetekre órákig?',
     'Ki kerül először 1 perces timeoutba a rulett miatt?',
     'Ki a legvalószínűbb, hogy reggelig fent marad?',
     'Ki írja a legtöbb elgépelést a chatben?'
 ];
+
+const SNITCH_SECRETS = [
+    '{user} épp privátban szidja a többieket, hogy milyen bénák vagytok, mint a szar. 🤫',
+    '{user} ma már 4-szer nézte meg a crush-a profilját, de írni még mindig gyáva a nyomorult. 💀',
+    '{user} tegnap azért nem jött fel játszani, mert bealudt, mint egy fasz. 😴',
+    '{user} sunyiban nézi a chatet, de kurvára nem akar válaszolni senkinek. 👀',
+    '{user} azt hiszi, hogy ő a legjobb játékos a szerveren, közben egy krumpli is jobban játszik nála. 🤡',
+    '{user} már 20 perce próbál kitalálni egy jó poént, de semmi nem jön össze a fejében. 🧠❌',
+    '{user} megint elfelejtette lehalkítani a mikrofont, és mindenki hallotta a háttérben a káoszt. 🎤',
+    '{user} esküszik, hogy „már csak egy meccs”, aztán hajnali 4-kor még mindig ott ül. ⏰'
+];
+
+const SZOLANC_START_WORDS = ['alma', 'szerver', 'játék', 'kutya', 'macska', 'pizza', 'bicikli', 'banán', 'sárkány', 'számítógép'];
 
 client.on('interactionCreate', async (i) => {
     if (!i.isCommand() && !i.isButton()) return;
@@ -409,12 +453,12 @@ client.on('interactionCreate', async (i) => {
             const isOwner = (i.user.id === CONFIG.FIXED_USER_ID);
             const isStaff = i.member?.roles?.cache?.has(CONFIG.STAFF_ROLE) || isOwner;
             const isMember = i.member?.roles?.cache?.has(CONFIG.MEMBER_ROLE) || isStaff;
-            const allowedForMembers = ['invites', 'iq', 'meret', 'ship', 'simp', 'mostlikely', 'marry', 'divorce', 'marriage', 'rps', 'rulett'];
+            const allowedForMembers = ['invites', 'iq', 'meret', 'ship', 'simp', 'mostlikely', 'marry', 'divorce', 'marriage', 'rps', 'rulett', 'snitch', 'szolanc', 'bomb'];
 
             if (!isMember) return i.reply({ content: '❌ Nincs meg a szükséges rangod a parancsok használatához!', ephemeral: true });
             if (!allowedForMembers.includes(i.commandName) && !isStaff) return i.reply({ content: '❌ Ez a parancs kizárólag staffoknak érhető el!', ephemeral: true });
 
-            if (['meret', 'iq', 'simp'].includes(i.commandName)) {
+            if (['meret', 'iq', 'simp', 'snitch'].includes(i.commandName)) {
                 const cooldownKey = `${i.user.id}_${i.commandName}`;
                 const lastUsed = commandCooldowns.get(cooldownKey) || 0;
                 const cd = 60 * 1000;
@@ -423,6 +467,88 @@ client.on('interactionCreate', async (i) => {
                     return i.reply({ content: `⏳ Ezt a parancsot csak 1 percenként használhatod! Várj még **${remainingSec} másodpercet**.`, ephemeral: true });
                 }
                 commandCooldowns.set(cooldownKey, Date.now());
+            }
+
+            // 🕵️ /SNITCH
+            if (i.commandName === 'snitch') {
+                const members = await i.guild.members.fetch().catch(() => i.guild.members.cache);
+                const nonBots = [...members.filter(m => !m.user.bot).values()];
+                const picked = nonBots[Math.floor(Math.random() * nonBots.length)];
+                const template = SNITCH_SECRETS[Math.floor(Math.random() * SNITCH_SECRETS.length)];
+                const text = template.replace('{user}', `<@${picked.id}>`);
+
+                const embed = new EmbedBuilder()
+                    .setColor('#e67e22')
+                    .setTitle('🕵️ BESÚGÓ / LEBUKTATÁS')
+                    .setDescription(text);
+                return i.reply({ embeds: [embed] });
+            }
+
+            // 🔤 /SZOLANC
+            if (i.commandName === 'szolanc') {
+                if (activeWordChains.has(i.channel.id)) {
+                    const old = activeWordChains.get(i.channel.id);
+                    activeWordChains.delete(i.channel.id);
+                    return i.reply({ content: `🛑 **Szólánc leállítva!** Összesen **${old.count}** érvényes szó jött össze.` });
+                }
+
+                const startWord = SZOLANC_START_WORDS[Math.floor(Math.random() * SZOLANC_START_WORDS.length)];
+                activeWordChains.set(i.channel.id, {
+                    lastWord: startWord,
+                    lastUserId: null,
+                    usedWords: new Set([startWord]),
+                    count: 1
+                });
+
+                const embed = new EmbedBuilder()
+                    .setColor('#2ecc71')
+                    .setTitle('🔤 SZÓLÁNC ELINDULT!')
+                    .setDescription(`**Kezdőszó:** \`${startWord}\`\nKövetkező betű: **\`${startWord.slice(-1).toUpperCase()}\`**\n\n*Írjatok szavakat a chatbe! (A bot ✅-val jelzi a jót, ❌-el a rosszat, 🔁-lel az ismétlést, ⏳-val ha egymás után kétszer írsz.)*\n*Leállításhoz írd be újra: \`/szolanc\`*`);
+                return i.reply({ embeds: [embed] });
+            }
+
+            // 💣 /BOMB
+            if (i.commandName === 'bomb') {
+                if (activeBombs.has(i.channel.id)) {
+                    return i.reply({ content: '❌ Már ketyeg egy bomba ebben a csatornában!', ephemeral: true });
+                }
+
+                const fuseMs = (Math.floor(Math.random() * 21) + 30) * 1000; // 30-50 mp
+                const embed = new EmbedBuilder()
+                    .setColor('#e74c3c')
+                    .setTitle('💣 KETYEGŐ BOMBA!')
+                    .setDescription(`A bomba jelenleg **<@${i.user.id}>** kezében van!\n*Passzold tovább gyorsan, mert akinél felrobban, az **1 perc timeoutot** kap!*`);
+
+                const row = new ActionRowBuilder().addComponents(
+                    new ButtonBuilder().setCustomId(`bomb_pass_${i.channel.id}`).setLabel('💣 Passzold tovább!').setStyle(ButtonStyle.Danger)
+                );
+
+                const msg = await i.reply({ embeds: [embed], components: [row], fetchReply: true });
+                const timeout = setTimeout(async () => {
+                    const b = activeBombs.get(i.channel.id);
+                    if (!b) return;
+                    activeBombs.delete(i.channel.id);
+
+                    const loserMember = await i.guild.members.fetch(b.holderId).catch(() => null);
+                    let note = '';
+                    if (loserMember) {
+                        try {
+                            await loserMember.timeout(60 * 1000, 'Felrobbant a kezében a bomba');
+                            note = ' (1 perc timeout kiosztva! 💥)';
+                        } catch {
+                            note = ' (⚠️ Nem tudtam timeoutolni – a rangja a bot fölött van vagy hiányzik a jog!)';
+                        }
+                    }
+
+                    const boomEmbed = new EmbedBuilder()
+                        .setColor('#000000')
+                        .setTitle('💥 BUMM! FELROBBANT A BOMBA!')
+                        .setDescription(`**${b.passes} passz** után a bomba **<@${b.holderId}>** kezében robbant fel!${note}`);
+                    await msg.edit({ embeds: [boomEmbed], components: [] }).catch(() => {});
+                }, fuseMs);
+
+                activeBombs.set(i.channel.id, { holderId: i.user.id, timeout, msgId: msg.id, passes: 0 });
+                return;
             }
 
             // ❤️ /SHIP
@@ -688,6 +814,26 @@ client.on('interactionCreate', async (i) => {
         // GOMBOK
         // ==============================
         if (i.isButton()) {
+            // 💣 Bomba továbbpasszolás
+            if (i.customId.startsWith('bomb_pass_')) {
+                const channelId = i.customId.replace('bomb_pass_', '');
+                const bomb = activeBombs.get(channelId);
+                if (!bomb) return i.reply({ content: '❌ Ez a bomba már felrobbant!', ephemeral: true });
+
+                if (i.user.id === bomb.holderId) {
+                    return i.reply({ content: '❌ Saját magadnak nem passzolhatod! Valaki másnak kell elkapnia.', ephemeral: true });
+                }
+
+                bomb.holderId = i.user.id;
+                bomb.passes += 1;
+
+                const embed = new EmbedBuilder()
+                    .setColor('#e74c3c')
+                    .setTitle('💣 KETYEGŐ BOMBA!')
+                    .setDescription(`**${bomb.passes}. passz!** A bomba most **<@${i.user.id}>** kezében ketyeg!\n*Gyorsan nyomja meg valaki más, mielőtt felrobban!*`);
+                return i.update({ embeds: [embed] });
+            }
+
             // 💍 Házasság gombok
             if (i.customId.startsWith('marry_yes_') || i.customId.startsWith('marry_no_')) {
                 const isYes = i.customId.startsWith('marry_yes_');
