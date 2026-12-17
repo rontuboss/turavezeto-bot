@@ -438,6 +438,41 @@ const SNITCH_SECRETS = [
 
 const SZOLANC_START_WORDS = ['alma', 'szerver', 'játék', 'kutya', 'macska', 'pizza', 'bicikli', 'banán', 'sárkány', 'számítógép'];
 
+const ROASTS = [
+    "Mikor Isten az észt osztotta, te valószínűleg a sor végén álltál egy lyukas vödörrel, bazdmeg. ☕",
+    "Olyan vagy, mint a felhős idő: ha végre eltakarodsz, mindenkinek szebb lesz a napja. ☀️",
+    "Ha az ostobaság fájna, egész nap úgy üvöltenél, mint egy beszorult disznó. 🔊",
+    "A szüleidnek volt egy jó ötletük, aztán megszülettél te, és rájöttek, hogy kurvára elszúrták. 💀",
+    "Ne érezd magad haszontalannak, rossz példának még mindig tökéletes vagy, te szerencsétlen. 🤡",
+    "Nem tudom, milyen szar van a fejedben, de ha kinyitod a szádat, bűzlik tőle az egész szerver. 🤢",
+    "Olyan lassan esik le neked a poén, hogy még az Internet Explorer is rajtad röhög, bazdmeg. 🐌",
+    "Kérlek ne beszélj sokat, mert minden mondatodtól csökken a szerver átlagos IQ-ja. 📉",
+    "A DNS-edben valószínűleg elfogyott a festék, mert kurvára nem sikerültél rendesen. 🧬❌",
+    "Az egyetlen dolog, ami benned eredeti, az a tömény bénaság, amit nap mint nap produkálsz. 🏆",
+    "Ha egy fa lenne a szerveren, te lennél a legértékesebb ág — de csak azért, hogy legyen mivel tüzet rakni. 🔥",
+    "Még egy 200 forintos számológépben is több értelem van, mint az összes üzenetedben együttvéve, geci. 🧮",
+    "Olyan sötét vagy, hogy melletted a fekete lyuk is éjjeli lámpának tűnik. 🌑",
+    "Téged nem is kéne roastolni, az élet már úgyis elég keményen szopat nap mint nap. 🪦",
+    "Amikor belépsz a voice-ba, a többiek azonnal némítják a hangszórót, csak még nem mertek szólni neked. 🔇",
+    "Te vagy az élő bizonyíték arra, hogy az evolúció néha visszafelé is tud menni, te gyökér. 🐒",
+    "Nem az a baj, hogy hülye vagy, hanem hogy még büszkén mutogatod is, bazdmeg. 🎪",
+    "Az IQ-d olyan alacsony, hogy ha még egy kicsit esik, már ásványvíznek számítana, te fasz. 💧",
+    "Tőled még a Google is visszakérdez, hogy *'biztos ezt akarod írni, te idióta?'*. 🔍",
+    "Olyan unalmas vagy, hogy ha belépsz egy szobába, az emberek elkezdenek előre sírni az álmosságtól. 😴",
+    "Ha az agyad egy számítógép lenne, már rég kiírta volna, hogy *'A rendszer nem található'*. 💻❌",
+    "Te vagy az oka annak, hogy a samponos flakonokra rá kell írni a használati utasítást, bazdmeg. 🧴",
+    "Annyira béna vagy, hogy még egy egyjátékos tutorialban is képes lennél meghalni. 🎮💀",
+    "A jelenléted olyan, mint a hétfő reggel: senki nem akarja, és mindenki alig várja, hogy vége legyen. ⏰",
+    "Nem tudom, ki mondta neked, hogy vicces vagy, de nagyon csúnyán átbaszott, te szerencsétlen. 🎭",
+    "Ha hülyeségből áramot lehetne termelni, te egymagad ellátnád fél Magyarországot, geci. ⚡",
+    "Olyan csúnyán gépelsz, hogy a billentyűzet már petíciót indított ellened. ⌨️😭",
+    "A gondolataid olyan lassan haladnak, hogy még egy csiga is rád dudálna a sztrádán. 🚗💨",
+    "Amikor te megszülettél, az orvos nem sírt fel — csak ránézett a szüleidre és bocsánatot kért. 🏥",
+    "Ne próbálj menőnek tűnni, mert még a tükör is elfordul, ha reggel belenézel, bazdmeg. 🪞",
+    "A szerverről csak azért nem lettél még kirúgva, mert valakin röhögni is kell. 😂",
+    "Annyi eszed van, mint egy marék szárított kavicsnak, de legalább a kavics nem beszél baromságokat. 🪨"
+];
+
 client.on('interactionCreate', async (i) => {
     if (!i.isCommand() && !i.isButton()) return;
 
@@ -732,8 +767,7 @@ client.on('interactionCreate', async (i) => {
                 return i.reply({ content: `${mocked} 🤡` });
             } else if (i.commandName === 'roast') {
                 const target = i.options.getUser('user');
-                const roasts = ["Mikor Isten az észt osztotta, te valószínűleg a sor végén álltál egy törött csészével. ☕", "Olyan vagy, mint a felhős idő: ha eltűnsz, mindenkinek szebb lesz a napja. ☀️", "Ha az ostobaság fájna, egész nap üvöltenél. 🔊"];
-                return i.reply({ content: `🔥 **<@${target.id}>**: ${roasts[Math.floor(Math.random() * roasts.length)]}` });
+                return i.reply({ content: `🔥 **<@${target.id}>**: ${ROASTS[Math.floor(Math.random() * ROASTS.length)]}` });
             } else if (i.commandName === 'rate') {
                 const rating = Math.floor(Math.random() * 10) + 1;
                 return i.reply({ content: `⭐ Értékelés: **"${i.options.getString('thing')}"**\n📊 Eredmény: **${rating}/10**` });
